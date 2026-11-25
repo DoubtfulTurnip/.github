@@ -7,7 +7,7 @@ on:
         description: "OpenRouter model identifier, e.g. openrouter/deepseek/deepseek-v4-pro-0813"
         required: false
         type: string
-        default: "openrouter/deepseek/deepseek-v4-pro-0813"
+        default: "openrouter/deepseek/deepseek-v4.1-flash"
       fallback_model:
         description: "OpenRouter fallback model identifier"
         required: false
@@ -35,4 +35,4 @@ jobs:
           config.fallback_models: '["${{ inputs.fallback_model }}"]'
           github_action_config.auto_review: "true"
           github_action_config.auto_describe: "true"
-          github_action_config.auto_improve: "true"
+          github_action_config.auto_improve: "false"
