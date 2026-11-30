@@ -90,44 +90,6 @@ jobs:
 The caller repo needs a `DEPENDENCYTRACK_API_KEY` repo secret with
 `BOM_UPLOAD` permission in Dependency-Track.
 
-### dependabot-auto-merge.yml
-
-Auto-merges Dependabot PRs that are patch or minor version bumps once their
-checks pass; major bumps are left for manual review, same as anything that
-fails CI. Uses `dependabot/fetch-metadata` to classify the update, then
-`gh pr merge --auto --squash`.
-
-Usage:
-
-```yaml
-name: Dependabot auto-merge
-
-on: pull_request
-
-jobs:
-  auto-merge:
-    if: github.actor == 'dependabot[bot]'
-    uses: DoubtfulTurnip/.github/.github/workflows/dependabot-auto-merge.yml@main
-    permissions:
-      contents: write
-      pull-requests: write
-```
-
-Requires "Allow auto-merge" to be enabled in the repo's General settings
-(`gh api repos/<owner>/<repo> -X PATCH -F allow_auto_merge=true` — note
-`-F`, not `-f`, so the value is sent as a real JSON boolean). This only
-queues the merge — it still won't merge until required status checks pass,
-so a broken update (like the SherlockWebUI-Kasm pandas/sherlock-project
-conflict) just sits there rather than merging broken.
-
-**Private repos on a free personal GitHub plan can't enable this setting at
-all** (`allow_auto_merge` silently stays `false` no matter how you set it —
-this needs GitHub Pro/Team/Enterprise). The workflow still works on private
-repos in the common case where CI finishes before the workflow runs: `gh pr
-merge --auto` merges immediately if the PR is already mergeable, without
-needing the queuing feature. It just can't *wait* for a still-running check
-on a private repo the way it can on a public one.
-
 ### trufflehog-scan.yml
 
 Scans the full git history (not just the diff) with
@@ -158,6 +120,18 @@ jobs:
 
 No secrets or repo settings required — this one just works out of the box.
 
+## Dependency updates
+
+Renovate (Mend hosted) manages updates in every active repo. Repos extend the
+shared preset:
+
+```json
+{ "extends": ["github>DoubtfulTurnip/.github:renovate-config"] }
+```
+
+Patch and minor updates merge after 3 days when checks pass, majors after 14
+days, pins straight away. Repos without a build check set `"automerge": false`.
+
 ## New repo checklist
 
 1. Create the repo, add a `Dockerfile` if it builds a container.
@@ -170,8 +144,8 @@ No secrets or repo settings required — this one just works out of the box.
    github-runner-<repo>`. Always pass both `-f` flags for this project, a
    single-file invocation will cause Compose to see it as a different
    project state and can recreate unrelated containers.
-5. Add a `.github/dependabot.yml` (docker + github-actions ecosystems at
-   minimum, plus pip/npm if applicable).
+5. Add a `renovate.json` that extends the shared preset, and require the
+   build check on public repos.
 
 ## Design choices
 
