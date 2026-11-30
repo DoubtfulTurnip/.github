@@ -90,46 +90,6 @@ jobs:
 The caller repo needs a `DEPENDENCYTRACK_API_KEY` repo secret with
 `BOM_UPLOAD` permission in Dependency-Track.
 
-### pr-agent.yml
-
-Runs [The-PR-Agent/pr-agent](https://github.com/The-PR-Agent/pr-agent)
-(auto review, auto describe, auto improve) on pull requests, using an
-OpenRouter model rather than a direct OpenAI/Anthropic key. Only rolled out
-to actively developed repos, not every repo in the account.
-
-Usage:
-
-```yaml
-name: PR Agent
-
-on:
-  pull_request:
-    types: [opened, reopened, ready_for_review, synchronize]
-  issue_comment:
-
-jobs:
-  pr_agent:
-    uses: DoubtfulTurnip/.github/.github/workflows/pr-agent.yml@main
-    permissions:
-      issues: write
-      pull-requests: write
-      contents: write
-    secrets:
-      openrouter-key: ${{ secrets.OPENROUTER_API_KEY }}
-```
-
-The `permissions:` block on the caller job is required — a reusable
-workflow's job can only ever be granted permissions the caller explicitly
-passes down, so omitting it fails with "is only allowed 'contents: read,
-issues: none, pull-requests: none'" even though the reusable workflow itself
-requests write access.
-
-The caller repo needs an `OPENROUTER_API_KEY` repo secret (personal GitHub
-accounts don't support org-wide secrets, so this has to be set per repo).
-Default model is `openrouter/deepseek/deepseek-v4-pro-0813` with
-`openrouter/deepseek/deepseek-v4-flash-0731` as a fallback; override via the
-`model` and `fallback_model` inputs if needed.
-
 ### dependabot-auto-merge.yml
 
 Auto-merges Dependabot PRs that are patch or minor version bumps once their
