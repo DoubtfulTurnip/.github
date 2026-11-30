@@ -38,6 +38,15 @@
         "ghcr.io/doubtfulturnip/**"
       ],
       "enabled": false
+    },
+    {
+      "matchManagers": [
+        "docker-compose"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false
     }
   ]
 }
