@@ -1,0 +1,16 @@
+name: Dependency-Track SBOM
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+jobs:
+  dependency-track:
+    uses: DoubtfulTurnip/.github/.github/workflows/dependency-track-sbom.yml@<merge-commit-sha> # main
+    secrets:
+      dependencytrack-api-key: ${{ secrets.DEPENDENCYTRACK_API_KEY }}

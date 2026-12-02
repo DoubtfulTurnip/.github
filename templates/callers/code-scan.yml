@@ -1,0 +1,15 @@
+name: Code scan
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  code-scan:
+    uses: DoubtfulTurnip/.github/.github/workflows/code-scan.yml@<merge-commit-sha> # main

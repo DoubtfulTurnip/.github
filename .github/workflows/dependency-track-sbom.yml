@@ -8,10 +8,18 @@ on:
         required: false
         type: string
         default: ""
+      dependency-track-url:
+        description: "Dependency-Track API base URL reachable from the runner"
+        required: false
+        type: string
+        default: "http://apiserver:8080"
     secrets:
       dependencytrack-api-key:
         description: "Dependency-Track API key with BOM_UPLOAD permission"
         required: true
+
+env:
+  CDXGEN_VERSION: "12.9.3"
 
 jobs:
   dependency-track:
@@ -28,9 +36,22 @@ jobs:
         with:
           node-version: "26"
 
+      - name: Resolve project version
+        id: ver
+        shell: bash
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+            echo "version=pr-${{ github.event.number }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+          echo "kind=${GITHUB_REF_TYPE}" >> "$GITHUB_OUTPUT"
+
       - name: Generate CycloneDX SBOM
         run: |
-          npx --yes @cyclonedx/cdxgen@latest \
+          npx --yes "@cyclonedx/cdxgen@${CDXGEN_VERSION}" \
             --spec-version 1.6 \
             --output bom.json \
             .
@@ -40,16 +61,22 @@ jobs:
           test -s bom.json
           node -e '
             const bom = require("./bom.json");
+            const n = (bom.components || []).length;
             console.log("CycloneDX specification: " + bom.specVersion);
-            console.log("Components: " + (bom.components || []).length);
+            console.log("Components: " + n);
             if (bom.specVersion !== "1.6") process.exit(1);
+            if (n === 0) { console.log("::warning::SBOM has no components"); }
           '
 
       - name: Upload SBOM to Dependency-Track
+        id: upload
+        if: steps.ver.outputs.upload == 'true'
         shell: bash
         env:
           DEPENDENCYTRACK_API_KEY: ${{ secrets.dependencytrack-api-key }}
+          DT_URL: ${{ inputs.dependency-track-url }}
           PROJECT_NAME: ${{ inputs.project-name != '' && inputs.project-name || github.event.repository.name }}
+          PROJECT_VERSION: ${{ steps.ver.outputs.version }}
         run: |
           HTTP_STATUS="$(
             curl \
@@ -61,9 +88,9 @@ jobs:
               --header "X-Api-Key: ${DEPENDENCYTRACK_API_KEY}" \
               --form "autoCreate=true" \
               --form "projectName=${PROJECT_NAME}" \
-              --form "projectVersion=${{ github.ref_name }}" \
+              --form "projectVersion=${PROJECT_VERSION}" \
               --form "bom=@bom.json;type=application/json" \
-              "http://apiserver:8080/api/v1/bom"
+              "${DT_URL}/api/v1/bom"
           )"
 
           echo "Dependency-Track returned HTTP ${HTTP_STATUS}"
@@ -73,6 +100,34 @@ jobs:
           if [ "${HTTP_STATUS}" -lt 200 ] || [ "${HTTP_STATUS}" -ge 300 ]; then
             exit 1
           fi
+
+          TOKEN="$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync("dependency-track-response.txt","utf8")).token||"")}catch(e){console.log("")}')"
+          echo "token=${TOKEN}" >> "$GITHUB_OUTPUT"
+
+      - name: Confirm Dependency-Track finished processing
+        if: steps.upload.outputs.token != ''
+        continue-on-error: true
+        shell: bash
+        env:
+          DEPENDENCYTRACK_API_KEY: ${{ secrets.dependencytrack-api-key }}
+          DT_URL: ${{ inputs.dependency-track-url }}
+          TOKEN: ${{ steps.upload.outputs.token }}
+        run: |
+          for i in $(seq 1 30); do
+            BODY="$(curl --silent --show-error --write-out '\n%{http_code}' --header "X-Api-Key: ${DEPENDENCYTRACK_API_KEY}" "${DT_URL}/api/v1/bom/token/${TOKEN}")"
+            CODE="$(printf '%s' "${BODY}" | tail -n1)"
+            JSON="$(printf '%s' "${BODY}" | sed '$d')"
+            if [ "${CODE}" != "200" ]; then
+              echo "::warning::Could not read processing status (HTTP ${CODE}). Verify in Dependency-Track."
+              exit 0
+            fi
+            if [ "$(printf '%s' "${JSON}" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).processing))')" = "false" ]; then
+              echo "Dependency-Track finished processing the SBOM."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::warning::Dependency-Track was still processing after 60s."
 
       - name: Save diagnostic files
         if: always()
