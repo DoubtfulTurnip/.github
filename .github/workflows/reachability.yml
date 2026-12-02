@@ -28,6 +28,11 @@ jobs:
         with:
           node-version: "26"
 
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - name: Install dep-scan
         run: |
           python3 -m venv "$RUNNER_TEMP/ds"
@@ -46,8 +51,12 @@ jobs:
       - name: Run dep-scan
         id: depscan
         continue-on-error: true
+        timeout-minutes: 15
+        env:
+          VDB_HOME: ${{ runner.temp }}/vdb
         run: |
           "$RUNNER_TEMP/ds/bin/depscan" --bom bom-research.json --src . --reports-dir reports --no-banner
+          df -h /
 
       - name: Map endpoints with Noir
         id: noir
