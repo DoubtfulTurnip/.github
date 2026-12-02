@@ -1,0 +1,127 @@
+name: Code scan (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      semgrep-config:
+        description: "Semgrep config(s), space separated (registry packs or paths)"
+        required: false
+        type: string
+        default: "p/default"
+      fail-on-scanner-error:
+        description: "Fail the job when the scanner itself fails (never fails on findings)"
+        required: false
+        type: boolean
+        default: true
+
+env:
+  SEMGREP_VERSION: "1.187.0"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  semgrep:
+    name: Semgrep (advisory)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Install Semgrep
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/sg"
+          "${RUNNER_TEMP}/sg/bin/pip" install --quiet "semgrep==${SEMGREP_VERSION}"
+
+      - name: Run Semgrep
+        id: scan
+        shell: bash
+        env:
+          CONFIGS: ${{ inputs.semgrep-config }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set +e
+          ARGS=(scan --json --output semgrep.json --metrics=off --quiet)
+          for c in ${CONFIGS}; do ARGS+=(--config "$c"); done
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            BASE="$(git merge-base "origin/${BASE_REF}" HEAD)"
+            ARGS+=(--baseline-commit "${BASE}")
+            echo "mode=new findings since ${BASE:0:7}" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=full scan" >> "$GITHUB_OUTPUT"
+          fi
+          "${RUNNER_TEMP}/sg/bin/semgrep" "${ARGS[@]}"
+          RC=$?
+          if [ "${RC}" -ne 0 ] || [ ! -s semgrep.json ]; then
+            echo "status=failed" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=ok" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build summary
+        id: summary
+        shell: bash
+        env:
+          STATUS: ${{ steps.scan.outputs.status }}
+          MODE: ${{ steps.scan.outputs.mode }}
+        run: |
+          node <<'JS'
+          const fs = require("fs");
+          const marker = "<!-- appsec-code-scan -->";
+          let out = marker + "\n### Code scan (Semgrep, advisory)\n\n";
+          if (process.env.STATUS !== "ok") {
+            out += "**The scanner failed to run. This is not a clean result.** Check the job log.\n";
+          } else {
+            const data = JSON.parse(fs.readFileSync("semgrep.json", "utf8"));
+            const rs = data.results || [];
+            const sev = {};
+            for (const r of rs) { const s = (r.extra && r.extra.severity) || "UNKNOWN"; sev[s] = (sev[s] || 0) + 1; }
+            out += "Mode: " + process.env.MODE + ". Findings: " + rs.length + " (" + (Object.entries(sev).map(([k, v]) => k + " " + v).join(", ") || "none") + ").\n\n";
+            if ((data.errors || []).length) out += "Scanner reported " + data.errors.length + " non-fatal error(s); coverage may be partial.\n\n";
+            if (rs.length) {
+              out += "| Severity | Rule | Location | CWE |\n|---|---|---|---|\n";
+              for (const r of rs.slice(0, 20)) {
+                const m = (r.extra && r.extra.metadata) || {};
+                const cwe = Array.isArray(m.cwe) ? m.cwe.join(", ") : (m.cwe || "");
+                out += "| " + ((r.extra && r.extra.severity) || "") + " | " + String(r.check_id).split(".").slice(-1)[0] + " | " + r.path + ":" + r.start.line + " | " + cwe + " |\n";
+              }
+              if (rs.length > 20) out += "\n" + (rs.length - 20) + " more in the semgrep.json artefact.\n";
+              out += "\nA pattern match does not prove exploitability.\n";
+            }
+          }
+          fs.writeFileSync("comment.md", out);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out);
+          JS
+
+      - name: Comment on pull request
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.number }}
+        run: |
+          ID="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --paginate --jq '.[] | select(.body | contains("<!-- appsec-code-scan -->")) | .id' | head -n1)"
+          if [ -n "${ID}" ]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${ID}" -F body=@comment.md >/dev/null
+          else
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" -F body=@comment.md >/dev/null
+          fi
+
+      - name: Save report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: semgrep-report
+          path: semgrep.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Fail visibly if the scanner failed
+        if: steps.scan.outputs.status != 'ok' && inputs.fail-on-scanner-error
+        run: |
+          echo "::error::Semgrep failed to run. This is not a clean result."
+          exit 1

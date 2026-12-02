@@ -1,0 +1,123 @@
+name: Reachability and exposure
+
+on:
+  workflow_call:
+    inputs:
+      project-name:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  DEPSCAN_VERSION: "6.3.2"
+  CDXGEN_VERSION: "12.9.3"
+  NOIR_VERSION: "v1.5.0"
+
+jobs:
+  reachability:
+    runs-on: [self-hosted, dependency-track]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: Install dep-scan
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ds"
+          "$RUNNER_TEMP/ds/bin/pip" install --quiet "owasp-depscan==${DEPSCAN_VERSION}"
+
+      - name: Install Noir
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/noir" "https://github.com/owasp-noir/noir/releases/download/${NOIR_VERSION}/noir-${NOIR_VERSION}-linux-x86_64"
+          chmod 0755 "$RUNNER_TEMP/noir"
+
+      - name: Generate research-profile SBOM
+        run: npx --yes "@cyclonedx/cdxgen@${CDXGEN_VERSION}" --profile research --spec-version 1.6 --output bom-research.cdx.json .
+
+      - name: Fetch app-only vulnerability database
+        id: vdb
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          VDB_HOME: ${{ runner.tool_cache }}/depscan-vdb
+        run: |
+          "$RUNNER_TEMP/ds/bin/depscan-vdb" download --scope app
+          du -sh "$VDB_HOME"
+
+      - name: Run dep-scan
+        id: depscan
+        if: steps.vdb.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          VDB_HOME: ${{ runner.tool_cache }}/depscan-vdb
+        run: |
+          "$RUNNER_TEMP/ds/bin/depscan" --bom bom-research.cdx.json --src . --profile research --reachability-analyzer FrameworkReachability --reports-dir reports --no-banner
+
+      - name: Map endpoints with Noir
+        id: noir
+        continue-on-error: true
+        run: |
+          mkdir -p reports
+          "$RUNNER_TEMP/noir" -b . --format json -o reports/noir-endpoints.json
+
+      - name: Summarise
+        env:
+          PROJECT: ${{ inputs.project-name }}
+          DEPSCAN_OUTCOME: ${{ steps.vdb.outcome == 'success' && steps.depscan.outcome || 'failure' }}
+          NOIR_OUTCOME: ${{ steps.noir.outcome }}
+        run: |
+          node <<'NODE' >> "$GITHUB_STEP_SUMMARY"
+          const fs = require('fs');
+          const read = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } };
+          const out = [];
+          out.push(`## Reachability and exposure: ${process.env.PROJECT}`);
+          out.push('');
+          if (process.env.DEPSCAN_OUTCOME !== 'success') {
+            out.push('dep-scan failed to run. Reachability was not assessed. This is not a clean result.');
+          } else {
+            const files = fs.existsSync('reports') ? fs.readdirSync('reports').filter((f) => f.endsWith('.vdr.json')) : [];
+            const vdr = files.length ? read(`reports/${files[0]}`) : null;
+            if (!vdr || !Array.isArray(vdr.vulnerabilities)) {
+              out.push('dep-scan finished but no readable report was found. Reachability was not assessed. This is not a clean result.');
+              console.log(out.join('\n'));
+              process.exit(0);
+            }
+            const vulns = vdr.vulnerabilities;
+            const reach = vulns.filter((v) => JSON.stringify(v).toLowerCase().includes('reachable'));
+            out.push(`Vulnerabilities in report: ${vulns.length}`);
+            out.push(`Entries mentioning reachability evidence: ${reach.length}`);
+            out.push('');
+            out.push('Full evidence is in the uploaded artifact. Reachability is evidence for triage, not proof of safety.');
+          }
+          out.push('');
+          if (process.env.NOIR_OUTCOME !== 'success') {
+            out.push('Noir failed to run. Exposure was not assessed.');
+          } else {
+            const noir = read('reports/noir-endpoints.json');
+            const eps = noir && Array.isArray(noir.endpoints) ? noir.endpoints : [];
+            out.push(`Endpoints discovered by Noir: ${eps.length}`);
+          }
+          console.log(out.join('\n'));
+          NODE
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: reachability-${{ inputs.project-name }}
+          path: |
+            reports/
+            bom-research.cdx.json
+          retention-days: 14
+          if-no-files-found: warn
