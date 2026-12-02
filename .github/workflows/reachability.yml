@@ -17,7 +17,7 @@ env:
 
 jobs:
   reachability:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, dependency-track]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -28,10 +28,9 @@ jobs:
         with:
           node-version: "26"
 
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
 
       - name: Install dep-scan
         run: |
@@ -39,11 +38,9 @@ jobs:
           "$RUNNER_TEMP/ds/bin/pip" install --quiet "owasp-depscan==${DEPSCAN_VERSION}"
 
       - name: Install Noir
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "$NOIR_VERSION" --repo owasp-noir/noir --pattern "noir-${NOIR_VERSION}-linux-x86_64" --dir "$RUNNER_TEMP"
-          install -m 0755 "$RUNNER_TEMP/noir-${NOIR_VERSION}-linux-x86_64" "$RUNNER_TEMP/noir"
+          curl -fsSL -o "$RUNNER_TEMP/noir" "https://github.com/owasp-noir/noir/releases/download/${NOIR_VERSION}/noir-${NOIR_VERSION}-linux-x86_64"
+          chmod 0755 "$RUNNER_TEMP/noir"
 
       - name: Generate research-profile SBOM
         run: npx --yes "@cyclonedx/cdxgen@${CDXGEN_VERSION}" --profile research --spec-version 1.6 --output bom-research.json .
@@ -53,11 +50,10 @@ jobs:
         continue-on-error: true
         timeout-minutes: 10
         env:
-          VDB_HOME: ${{ runner.temp }}/vdb
+          VDB_HOME: ${{ runner.tool_cache }}/depscan-vdb
         run: |
           "$RUNNER_TEMP/ds/bin/depscan-vdb" download --scope app
           du -sh "$VDB_HOME"
-          df -h /
 
       - name: Run dep-scan
         id: depscan
@@ -65,7 +61,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 15
         env:
-          VDB_HOME: ${{ runner.temp }}/vdb
+          VDB_HOME: ${{ runner.tool_cache }}/depscan-vdb
         run: |
           "$RUNNER_TEMP/ds/bin/depscan" --bom bom-research.json --src . --profile research --reachability-analyzer FrameworkReachability --reports-dir reports --no-banner
 
