@@ -43,7 +43,7 @@ jobs:
           chmod 0755 "$RUNNER_TEMP/noir"
 
       - name: Generate research-profile SBOM
-        run: npx --yes "@cyclonedx/cdxgen@${CDXGEN_VERSION}" --profile research --spec-version 1.6 --output bom-research.json .
+        run: npx --yes "@cyclonedx/cdxgen@${CDXGEN_VERSION}" --profile research --spec-version 1.6 --output bom-research.cdx.json .
 
       - name: Fetch app-only vulnerability database
         id: vdb
@@ -63,7 +63,7 @@ jobs:
         env:
           VDB_HOME: ${{ runner.tool_cache }}/depscan-vdb
         run: |
-          "$RUNNER_TEMP/ds/bin/depscan" --bom bom-research.json --src . --profile research --reachability-analyzer FrameworkReachability --reports-dir reports --no-banner
+          "$RUNNER_TEMP/ds/bin/depscan" --bom bom-research.cdx.json --src . --profile research --reachability-analyzer FrameworkReachability --reports-dir reports --no-banner
 
       - name: Map endpoints with Noir
         id: noir
@@ -89,7 +89,12 @@ jobs:
           } else {
             const files = fs.existsSync('reports') ? fs.readdirSync('reports').filter((f) => f.endsWith('.vdr.json')) : [];
             const vdr = files.length ? read(`reports/${files[0]}`) : null;
-            const vulns = vdr && Array.isArray(vdr.vulnerabilities) ? vdr.vulnerabilities : [];
+            if (!vdr || !Array.isArray(vdr.vulnerabilities)) {
+              out.push('dep-scan finished but no readable report was found. Reachability was not assessed. This is not a clean result.');
+              console.log(out.join('\n'));
+              process.exit(0);
+            }
+            const vulns = vdr.vulnerabilities;
             const reach = vulns.filter((v) => JSON.stringify(v).toLowerCase().includes('reachable'));
             out.push(`Vulnerabilities in report: ${vulns.length}`);
             out.push(`Entries mentioning reachability evidence: ${reach.length}`);
@@ -113,6 +118,6 @@ jobs:
           name: reachability-${{ inputs.project-name }}
           path: |
             reports/
-            bom-research.json
+            bom-research.cdx.json
           retention-days: 14
           if-no-files-found: warn
