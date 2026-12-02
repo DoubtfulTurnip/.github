@@ -48,15 +48,26 @@ jobs:
       - name: Generate research-profile SBOM
         run: npx --yes "@cyclonedx/cdxgen@${CDXGEN_VERSION}" --profile research --spec-version 1.6 --output bom-research.json .
 
+      - name: Fetch app-only vulnerability database
+        id: vdb
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          VDB_HOME: ${{ runner.temp }}/vdb
+        run: |
+          "$RUNNER_TEMP/ds/bin/depscan-vdb" download --scope app
+          du -sh "$VDB_HOME"
+          df -h /
+
       - name: Run dep-scan
         id: depscan
+        if: steps.vdb.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 15
         env:
           VDB_HOME: ${{ runner.temp }}/vdb
         run: |
-          "$RUNNER_TEMP/ds/bin/depscan" --bom bom-research.json --src . --reports-dir reports --no-banner
-          df -h /
+          "$RUNNER_TEMP/ds/bin/depscan" --bom bom-research.json --src . --profile research --reachability-analyzer FrameworkReachability --reports-dir reports --no-banner
 
       - name: Map endpoints with Noir
         id: noir
@@ -68,7 +79,7 @@ jobs:
       - name: Summarise
         env:
           PROJECT: ${{ inputs.project-name }}
-          DEPSCAN_OUTCOME: ${{ steps.depscan.outcome }}
+          DEPSCAN_OUTCOME: ${{ steps.vdb.outcome == 'success' && steps.depscan.outcome || 'failure' }}
           NOIR_OUTCOME: ${{ steps.noir.outcome }}
         run: |
           node <<'NODE' >> "$GITHUB_STEP_SUMMARY"
