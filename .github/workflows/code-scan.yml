@@ -26,15 +26,16 @@ jobs:
     name: Semgrep (advisory)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      SCAN_REPORT: ${{ runner.temp }}/semgrep.json
-      PR_SUMMARY: ${{ runner.temp }}/semgrep-summary.md
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Set private output paths
+        run: |
+          printf 'SCAN_REPORT=%s/semgrep.json\nPR_SUMMARY=%s/semgrep-summary.md\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       - name: Install Semgrep
         run: |

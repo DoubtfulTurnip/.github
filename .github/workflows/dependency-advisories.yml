@@ -12,8 +12,6 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 6
-    env:
-      OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY: ${{ runner.temp }}/offline-osv-db
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -21,12 +19,14 @@ jobs:
           persist-credentials: false
       - name: Compute weekly public database cache key
         id: cache-week
-        run: date -u '+week=%G-%V' >> "$GITHUB_OUTPUT"
+        run: |
+          date -u '+week=%G-%V' >> "$GITHUB_OUTPUT"
+          printf 'OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=%s/offline-osv-db\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - id: database
         uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7
         continue-on-error: true
         with:
-          path: ${{ env.OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY }}
+          path: ${{ runner.temp }}/offline-osv-db
           key: osv-db-linux-amd64-v2.7.1-${{ steps.cache-week.outputs.week }}
           restore-keys: osv-db-linux-amd64-v2.7.1-
       - name: Compare advisories at the base and proposed merge revisions
