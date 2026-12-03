@@ -63,7 +63,7 @@ jobs:
         env:
           VDB_HOME: ${{ runner.tool_cache }}/depscan-vdb
         run: |
-          "$RUNNER_TEMP/ds/bin/depscan" --bom bom-research.cdx.json --src . --profile research --reachability-analyzer FrameworkReachability --reports-dir reports --no-banner
+          "$RUNNER_TEMP/ds/bin/depscan" --bom bom-research.cdx.json --src . --profile research --reachability-analyzer FrameworkReachability --reports-dir reports --no-banner --vdb-scope app
 
       - name: Map endpoints with Noir
         id: noir
