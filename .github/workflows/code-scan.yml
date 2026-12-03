@@ -25,11 +25,16 @@ jobs:
   semgrep:
     name: Semgrep (advisory)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SCAN_REPORT: ${{ runner.temp }}/semgrep.json
+      PR_SUMMARY: ${{ runner.temp }}/semgrep-summary.md
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install Semgrep
         run: |
@@ -44,7 +49,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set +e
-          ARGS=(scan --json --output semgrep.json --metrics=off --quiet)
+          ARGS=(scan --json --output "$SCAN_REPORT" --metrics=off --quiet)
           for c in ${CONFIGS}; do ARGS+=(--config "$c"); done
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             BASE="$(git merge-base "origin/${BASE_REF}" HEAD)"
@@ -55,7 +60,7 @@ jobs:
           fi
           "${RUNNER_TEMP}/sg/bin/semgrep" "${ARGS[@]}"
           RC=$?
-          if [ "${RC}" -ne 0 ] || [ ! -s semgrep.json ]; then
+          if [ "${RC}" -ne 0 ] || [ ! -s "$SCAN_REPORT" ]; then
             echo "status=failed" >> "$GITHUB_OUTPUT"
           else
             echo "status=ok" >> "$GITHUB_OUTPUT"
@@ -75,9 +80,9 @@ jobs:
           if (process.env.STATUS !== "ok") {
             out += "**The scanner failed to run. This is not a clean result.** Check the job log.\n";
           } else {
-            const data = JSON.parse(fs.readFileSync("semgrep.json", "utf8"));
+            const data = JSON.parse(fs.readFileSync(process.env.SCAN_REPORT, "utf8"));
             const rs = data.results || [];
-            const sev = {};
+            const sev = Object.create(null);
             for (const r of rs) { const s = (r.extra && r.extra.severity) || "UNKNOWN"; sev[s] = (sev[s] || 0) + 1; }
             out += "Mode: " + process.env.MODE + ". Findings: " + rs.length + " (" + (Object.entries(sev).map(([k, v]) => k + " " + v).join(", ") || "none") + ").\n\n";
             if ((data.errors || []).length) out += "Scanner reported " + data.errors.length + " non-fatal error(s); coverage may be partial.\n\n";
@@ -86,13 +91,27 @@ jobs:
               for (const r of rs.slice(0, 20)) {
                 const m = (r.extra && r.extra.metadata) || {};
                 const cwe = Array.isArray(m.cwe) ? m.cwe.join(", ") : (m.cwe || "");
-                out += "| " + ((r.extra && r.extra.severity) || "") + " | " + String(r.check_id).split(".").slice(-1)[0] + " | " + r.path + ":" + r.start.line + " | " + cwe + " |\n";
+                const safeText = (value) => String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 240);
+                const cell = (value) => safeText(value).replace(/[&<>"'|]/g, (c) =>
+                  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;","|":"&#124;"}[c]));
+                const output = (value) => String(value).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+                const property = (value) => output(value).replace(/:/g, "%3A").replace(/,/g, "%2C");
+                const severity = safeText(r.extra?.severity || "UNKNOWN");
+                const rule = safeText(r.check_id);
+                const file = String(r.path || "");
+                const line = Number(r.start?.line);
+                if (file && !/[\u0000-\u001f\u007f]/.test(file) && !file.startsWith("/") &&
+                    !file.split("/").includes("..") && Number.isSafeInteger(line) && line > 0) {
+                  console.log("::warning file=" + property(file) + ",line=" + line + ",title=Semgrep advisory::" +
+                    output(JSON.stringify({rule, severity, cwe:safeText(cwe), message:safeText(r.extra?.message)})));
+                }
+                out += "| " + cell(severity) + " | " + cell(rule) + " | " + cell(file + ":" + line) + " | " + cell(cwe) + " |\n";
               }
               if (rs.length > 20) out += "\n" + (rs.length - 20) + " more in the semgrep.json artefact.\n";
               out += "\nA pattern match does not prove exploitability.\n";
             }
           }
-          fs.writeFileSync("comment.md", out);
+          fs.writeFileSync(process.env.PR_SUMMARY, out);
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out);
           JS
 
@@ -104,11 +123,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.number }}
         run: |
-          ID="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --paginate --jq '.[] | select(.body | contains("<!-- appsec-code-scan -->")) | .id' | head -n1)"
+          COMMENTS="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments?per_page=100")"
+          ID="$(jq -r 'first(.[] | select(.user.login == "github-actions[bot]" and ((.body // "") | startswith("<!-- appsec-code-scan -->"))) | .id) // empty' <<< "$COMMENTS")"
+          COUNT="$(jq 'length' <<< "$COMMENTS")"
           if [ -n "${ID}" ]; then
-            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${ID}" -F body=@comment.md >/dev/null
-          else
-            gh api --method POST "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" -F body=@comment.md >/dev/null
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${ID}" -F "body=@$PR_SUMMARY" >/dev/null
+          elif [ "$COUNT" -lt 100 ]; then
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" -F "body=@$PR_SUMMARY" >/dev/null
           fi
 
       - name: Save report
@@ -116,7 +137,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: semgrep-report
-          path: semgrep.json
+          path: ${{ env.SCAN_REPORT }}
           if-no-files-found: warn
           retention-days: 14
 
