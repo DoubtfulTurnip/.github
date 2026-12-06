@@ -1,0 +1,58 @@
+name: Workflow SBOM
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-sbom-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/workflows
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.14.0'
+      - name: Create scoped CycloneDX inventory
+        env:
+          npm_config_ignore_scripts: 'true'
+        run: |
+          set -euo pipefail
+          npx --yes @cyclonedx/cdxgen@12.9.3 --type github --no-install-deps \
+            --spec-version 1.6 --output "$RUNNER_TEMP/bom.json" .
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const path = process.env.RUNNER_TEMP + '/bom.json';
+          const bom = JSON.parse(fs.readFileSync(path, 'utf8'));
+          if (bom.bomFormat !== 'CycloneDX' || bom.specVersion !== '1.6' ||
+              !Array.isArray(bom.components) || !bom.components.length ||
+              !bom.components.every(x => x.purl?.startsWith('pkg:github/'))) throw Error('Workflow inventory validation failed');
+          bom.metadata ??= {};
+          bom.metadata.component = { ...(bom.metadata.component || {}), type: 'application',
+            name: process.env.GITHUB_REPOSITORY.split('/').pop(), version: process.env.GITHUB_SHA };
+          fs.writeFileSync(path, JSON.stringify(bom, null, 2) + '\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            `Inventory of ${bom.components.length} declared GitHub workflow references. Runtime downloads and transitive dependencies were outside this scan.\n`);
+          JS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: workflow-cyclonedx-sbom
+          path: ${{ runner.temp }}/bom.json
+          if-no-files-found: error
+          retention-days: 14
