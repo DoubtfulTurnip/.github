@@ -4,6 +4,11 @@
     "config:best-practices"
   ],
   "timezone": "Pacific/Auckland",
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 2,
   "automerge": true,
   "automergeType": "pr",
   "automergeStrategy": "squash",
@@ -17,6 +22,16 @@
     ]
   },
   "packageRules": [
+    {
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "non-major dependencies"
+    },
     {
       "matchUpdateTypes": [
         "major"
