@@ -1,0 +1,31 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Opt-in CI cost controls for private repositories with expensive PR builds",
+  "rebaseWhen": "conflicted",
+  "updateNotScheduled": false,
+  "platformAutomerge": false,
+  "ignoreTests": false,
+  "vulnerabilityAlerts": {
+    "schedule": [
+      "* * * * *"
+    ],
+    "updateNotScheduled": true
+  },
+  "packageRules": [
+    {
+      "description": "Batch routine GitHub Actions changes separately from application dependencies",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "routine GitHub Actions updates",
+      "groupSlug": "routine-github-actions-updates"
+    }
+  ]
+}
