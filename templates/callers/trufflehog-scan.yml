@@ -1,0 +1,23 @@
+name: Secret scan
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "17 18 * * 0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: secret-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trufflehog:
+    uses: DoubtfulTurnip/.github/.github/workflows/trufflehog-scan.yml@<merge-commit-sha> # main
+    permissions:
+      contents: read

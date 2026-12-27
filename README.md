@@ -7,6 +7,29 @@ provide their own via `secrets:`.
 
 ## Workflows
 
+| Workflow | Purpose |
+|---|---|
+| `trufflehog-scan.yml` | TruffleHog secret scan, verified secrets only. Fails on a live secret. |
+| `dependency-track-sbom.yml` | CycloneDX SBOM with cdxgen, uploaded to Dependency-Track. |
+| `reachability.yml` | Reachability and exposure evidence for dependency findings. |
+| `code-scan.yml` | Semgrep code scan, advisory only. Fails only if the scanner breaks. |
+| `docker-build-ghcr.yml` | Build an image and push it to GHCR. |
+| `workflow-sbom.yml` | Inventory of the actions this repository uses. Runs here only. |
+
+Every job has a timeout, read-only default permissions and no persisted
+checkout credentials. Ready-made caller files are in `templates/callers/`.
+
+### Pin by commit, not by branch
+
+Callers reference these workflows by full commit SHA with a `# main`
+comment, for example
+`uses: DoubtfulTurnip/.github/.github/workflows/trufflehog-scan.yml@<sha> # main`.
+Renovate keeps the SHA current through the `shared workflows` rule in the
+preset, which merges as soon as the caller's checks pass. A SHA must be a
+commit on `main`: GitHub will not start a reusable workflow from a commit
+that is no longer on any branch, and the run fails at startup with no jobs.
+The `@main` examples below are for reading only.
+
 ### docker-build-ghcr.yml
 
 Builds a Docker image and pushes it to GHCR (`ghcr.io/<owner>/<repo>`) on
@@ -92,9 +115,8 @@ The caller repo needs a `DEPENDENCYTRACK_API_KEY` repo secret with
 
 ### trufflehog-scan.yml
 
-Scans the full git history (not just the diff) with
-[TruffleHog OSS](https://github.com/trufflesecurity/trufflehog) on every
-push and pull request, and fails the run if it finds a **verified** (live,
+Scans with
+[TruffleHog OSS](https://github.com/trufflesecurity/trufflehog) and fails the run if it finds a **verified** (live,
 checked-against-the-provider) secret. `--only-verified` is deliberate — it
 keeps the signal high and avoids failing builds on high-entropy strings that
 aren't actually live credentials. Note: even if a later commit removes the
@@ -130,7 +152,9 @@ shared preset:
 ```
 
 Patch and minor updates merge after 3 days when checks pass, majors after 14
-days, pins straight away. Repos without a build check set `"automerge": false`.
+days, pins straight away. Updates to the shared workflow pins skip the age
+gate, run at any time and merge once checks pass, even in repos that set
+`"automerge": false`.
 
 ## New repo checklist
 
