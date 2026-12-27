@@ -113,11 +113,12 @@ jobs:
           NODE
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        continue-on-error: true
         if: always()
         with:
           name: reachability-${{ inputs.project-name }}
           path: |
             reports/
             bom-research.cdx.json
-          retention-days: 14
+          retention-days: 5
           if-no-files-found: warn
