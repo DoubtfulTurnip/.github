@@ -18,6 +18,9 @@ on:
         description: "Dependency-Track API key with BOM_UPLOAD permission"
         required: true
 
+permissions:
+  contents: read
+
 env:
   CDXGEN_VERSION: "12.9.3"
 
@@ -27,9 +30,12 @@ jobs:
     runs-on:
       - self-hosted
       - dependency-track
+    timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -82,6 +88,11 @@ jobs:
             curl \
               --silent \
               --show-error \
+              --connect-timeout 20 \
+              --max-time 300 \
+              --retry 3 \
+              --retry-delay 15 \
+              --retry-all-errors \
               --output dependency-track-response.txt \
               --write-out '%{http_code}' \
               --request POST \
@@ -114,7 +125,7 @@ jobs:
           TOKEN: ${{ steps.upload.outputs.token }}
         run: |
           for i in $(seq 1 30); do
-            BODY="$(curl --silent --show-error --write-out '\n%{http_code}' --header "X-Api-Key: ${DEPENDENCYTRACK_API_KEY}" "${DT_URL}/api/v1/bom/token/${TOKEN}")"
+            BODY="$(curl --silent --show-error --connect-timeout 10 --max-time 30 --write-out '\n%{http_code}' --header "X-Api-Key: ${DEPENDENCYTRACK_API_KEY}" "${DT_URL}/api/v1/bom/token/${TOKEN}")"
             CODE="$(printf '%s' "${BODY}" | tail -n1)"
             JSON="$(printf '%s' "${BODY}" | sed '$d')"
             if [ "${CODE}" != "200" ]; then

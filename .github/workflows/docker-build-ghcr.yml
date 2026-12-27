@@ -28,11 +28,19 @@ on:
         required: false
         type: string
         default: "linux/amd64"
+      timeout-minutes:
+        description: "Job timeout in minutes"
+        required: false
+        type: number
+        default: 120
       free-disk-space:
         description: "Reclaim runner disk space before building (large images, e.g. CUDA/ML base images)"
         required: false
         type: boolean
         default: false
+
+permissions:
+  contents: read
 
 env:
   REGISTRY: ghcr.io
@@ -40,12 +48,15 @@ env:
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
       packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Free up runner disk space
         if: inputs.free-disk-space

@@ -62,6 +62,22 @@
         "major"
       ],
       "automerge": false
+    },
+    {
+      "description": "Caller pins to these shared workflows: own repository, no release timestamps, so skip the age gate and merge once checks pass",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "DoubtfulTurnip/.github"
+      ],
+      "groupName": "shared workflows",
+      "groupSlug": "shared-workflows",
+      "schedule": [
+        "at any time"
+      ],
+      "minimumReleaseAge": null,
+      "automerge": true
     }
   ]
 }

@@ -25,6 +25,7 @@ jobs:
   semgrep:
     name: Semgrep (advisory)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -34,7 +35,7 @@ jobs:
       - name: Install Semgrep
         run: |
           python3 -m venv "${RUNNER_TEMP}/sg"
-          "${RUNNER_TEMP}/sg/bin/pip" install --quiet "semgrep==${SEMGREP_VERSION}"
+          "${RUNNER_TEMP}/sg/bin/pip" install --quiet --retries 5 --timeout 60 "semgrep==${SEMGREP_VERSION}"
 
       - name: Run Semgrep
         id: scan
