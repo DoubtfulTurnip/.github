@@ -39,6 +39,14 @@ on:
         type: boolean
         default: false
 
+    outputs:
+      digest:
+        description: "Digest returned by the build action; only pushed builds have registry release digests"
+        value: ${{ jobs.build-and-push.outputs.digest }}
+      tags:
+        description: "Image references produced by metadata-action"
+        value: ${{ jobs.build-and-push.outputs.tags }}
+
 permissions:
   contents: read
 
@@ -49,6 +57,9 @@ jobs:
   build-and-push:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes }}
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      tags: ${{ steps.meta.outputs.tags }}
     permissions:
       contents: read
       packages: write
@@ -98,6 +109,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ inputs.context }}
