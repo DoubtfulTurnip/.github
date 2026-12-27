@@ -103,3 +103,7 @@ Workflow revisions are source-based, not application releases; use full commit S
 See [GitHub reusable workflows](https://docs.github.com/en/actions/using-workflows/reusing-workflows) and [Renovate documentation](https://docs.renovatebot.com/) for configuration details.
 
 No repository-wide licence is declared.
+
+## Maintainer note
+
+I build and maintain this primarily for my own use, with substantial help from AI. I share it in the hope it may be useful to others; feedback is welcome.
