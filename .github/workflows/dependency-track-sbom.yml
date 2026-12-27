@@ -143,10 +143,11 @@ jobs:
       - name: Save diagnostic files
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        continue-on-error: true
         with:
           name: dependency-track-diagnostics
           path: |
             bom.json
             dependency-track-response.txt
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 5

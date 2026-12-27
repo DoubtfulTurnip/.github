@@ -9,6 +9,13 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-track-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   dependency-track:
     uses: DoubtfulTurnip/.github/.github/workflows/dependency-track-sbom.yml@<merge-commit-sha> # main

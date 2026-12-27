@@ -115,11 +115,12 @@ jobs:
       - name: Save report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        continue-on-error: true
         with:
           name: semgrep-report
           path: semgrep.json
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 5
 
       - name: Fail visibly if the scanner failed
         if: steps.scan.outputs.status != 'ok' && inputs.fail-on-scanner-error
