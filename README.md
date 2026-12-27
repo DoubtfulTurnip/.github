@@ -102,7 +102,9 @@ Workflow revisions are source-based, not application releases; use full commit S
 
 See [GitHub reusable workflows](https://docs.github.com/en/actions/using-workflows/reusing-workflows) and [Renovate documentation](https://docs.renovatebot.com/) for configuration details.
 
-No repository-wide licence is declared.
+## Licence
+
+The repository's original workflows, configuration, templates and documentation are licensed under the [MIT License](LICENSE). Referenced third-party actions, tools and dependencies retain their own licences.
 
 ## Maintainer note
 
