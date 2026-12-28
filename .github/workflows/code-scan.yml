@@ -3,6 +3,11 @@ name: Code scan (reusable)
 on:
   workflow_call:
     inputs:
+      engine:
+        description: "Scan engine: opengrep (default) or semgrep. Both run the same Semgrep-format rules"
+        required: false
+        type: string
+        default: "opengrep"
       semgrep-config:
         description: "Semgrep config(s), space separated (registry packs or paths)"
         required: false
@@ -16,6 +21,7 @@ on:
 
 env:
   SEMGREP_VERSION: "1.187.0"
+  OPENGREP_VERSION: "v2.2.0"
 
 permissions:
   contents: read
@@ -32,20 +38,59 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check engine input
+        shell: bash
+        env:
+          ENGINE: ${{ inputs.engine }}
+        run: |
+          case "${ENGINE}" in
+            opengrep|semgrep) ;;
+            *) echo "::error::Unknown engine '${ENGINE}'. Use opengrep or semgrep."; exit 1 ;;
+          esac
+
+      - name: Install Cosign
+        if: inputs.engine == 'opengrep'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Install Opengrep
+        if: inputs.engine == 'opengrep'
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="${RUNNER_TEMP}/og"
+          mkdir -p "${D}"
+          U="https://github.com/opengrep/opengrep/releases/download/${OPENGREP_VERSION}/opengrep_linux_x86"
+          for f in "" .cert .sig; do
+            curl -fsSL --retry 5 --retry-all-errors -o "${D}/opengrep${f}" "${U}${f}"
+          done
+          cosign verify-blob \
+            --cert "${D}/opengrep.cert" \
+            --signature "${D}/opengrep.sig" \
+            --certificate-identity-regexp "^https://github.com/opengrep/opengrep/" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "${D}/opengrep"
+          chmod +x "${D}/opengrep"
+          "${D}/opengrep" --version
+          echo "SCANNER=${D}/opengrep" >> "$GITHUB_ENV"
+
       - name: Install Semgrep
+        if: inputs.engine == 'semgrep'
         run: |
           python3 -m venv "${RUNNER_TEMP}/sg"
           "${RUNNER_TEMP}/sg/bin/pip" install --quiet --retries 5 --timeout 60 "semgrep==${SEMGREP_VERSION}"
+          echo "SCANNER=${RUNNER_TEMP}/sg/bin/semgrep" >> "$GITHUB_ENV"
 
-      - name: Run Semgrep
+      - name: Run scan
         id: scan
         shell: bash
         env:
           CONFIGS: ${{ inputs.semgrep-config }}
           BASE_REF: ${{ github.base_ref }}
+          ENGINE: ${{ inputs.engine }}
         run: |
           set +e
-          ARGS=(scan --json --output semgrep.json --metrics=off --quiet)
+          ARGS=(scan --json --output semgrep.json --quiet)
+          if [ "${ENGINE}" = "opengrep" ]; then ARGS+=(--taint-intrafile); else ARGS+=(--metrics=off); fi
           for c in ${CONFIGS}; do ARGS+=(--config "$c"); done
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             BASE="$(git merge-base "origin/${BASE_REF}" HEAD)"
@@ -54,7 +99,7 @@ jobs:
           else
             echo "mode=full scan" >> "$GITHUB_OUTPUT"
           fi
-          "${RUNNER_TEMP}/sg/bin/semgrep" "${ARGS[@]}"
+          "${SCANNER}" "${ARGS[@]}"
           RC=$?
           if [ "${RC}" -ne 0 ] || [ ! -s semgrep.json ]; then
             echo "status=failed" >> "$GITHUB_OUTPUT"
@@ -68,11 +113,12 @@ jobs:
         env:
           STATUS: ${{ steps.scan.outputs.status }}
           MODE: ${{ steps.scan.outputs.mode }}
+          ENGINE_LABEL: ${{ inputs.engine == 'semgrep' && 'Semgrep' || 'Opengrep' }}
         run: |
           node <<'JS'
           const fs = require("fs");
           const marker = "<!-- appsec-code-scan -->";
-          let out = marker + "\n### Code scan (Semgrep, advisory)\n\n";
+          let out = marker + "\n### Code scan (" + process.env.ENGINE_LABEL + ", advisory)\n\n";
           if (process.env.STATUS !== "ok") {
             out += "**The scanner failed to run. This is not a clean result.** Check the job log.\n";
           } else {
@@ -125,5 +171,5 @@ jobs:
       - name: Fail visibly if the scanner failed
         if: steps.scan.outputs.status != 'ok' && inputs.fail-on-scanner-error
         run: |
-          echo "::error::Semgrep failed to run. This is not a clean result."
+          echo "::error::The code scanner failed to run. This is not a clean result."
           exit 1

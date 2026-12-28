@@ -13,7 +13,7 @@ Reusable GitHub Actions workflows and Renovate presets for consistent builds, de
 | [trufflehog-scan.yml](.github/workflows/trufflehog-scan.yml) | TruffleHog secret scan; fails on verified secrets by default. |
 | [dependency-track-sbom.yml](.github/workflows/dependency-track-sbom.yml) | Generates and validates a CycloneDX SBOM, uploads it to Dependency-Track and checks processing. |
 | [reachability.yml](.github/workflows/reachability.yml) | Reachability and exposure evidence for dependency findings. |
-| [code-scan.yml](.github/workflows/code-scan.yml) | Advisory Semgrep code scan; findings do not fail the job, but scanner failures do by default. |
+| [code-scan.yml](.github/workflows/code-scan.yml) | Advisory code scan with Opengrep (default) or Semgrep, both running Semgrep-format rules. The Opengrep binary is checked with Cosign before use. Findings do not fail the job, but scanner failures do by default. |
 | [docker-build-ghcr.yml](.github/workflows/docker-build-ghcr.yml) | Build a container image for GHCR; pull requests build without publishing. |
 | [workflow-sbom.yml](.github/workflows/workflow-sbom.yml) | Inventory of the actions in this repository; not a reusable caller workflow. |
 

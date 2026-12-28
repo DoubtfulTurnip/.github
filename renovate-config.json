@@ -79,5 +79,31 @@
       "minimumReleaseAge": null,
       "automerge": true
     }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Semgrep engine version in the shared code scan",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/code-scan\\.yml$/"
+      ],
+      "matchStrings": [
+        "SEMGREP_VERSION: \"(?<currentValue>[^\"]+)\""
+      ],
+      "depNameTemplate": "semgrep",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "description": "Opengrep engine version in the shared code scan",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/code-scan\\.yml$/"
+      ],
+      "matchStrings": [
+        "OPENGREP_VERSION: \"(?<currentValue>v[^\"]+)\""
+      ],
+      "depNameTemplate": "opengrep/opengrep",
+      "datasourceTemplate": "github-releases"
+    }
   ]
 }
