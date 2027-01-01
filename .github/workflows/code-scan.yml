@@ -20,7 +20,7 @@ on:
         default: true
 
 env:
-  SEMGREP_VERSION: "1.187.0"
+  SEMGREP_VERSION: "1.190.0"
   OPENGREP_VERSION: "v2.2.0"
 
 permissions:
