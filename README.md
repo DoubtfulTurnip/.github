@@ -76,7 +76,7 @@ jobs:
       dependencytrack-api-key: ${{ secrets.DEPENDENCYTRACK_API_KEY }}
 ```
 
-Use your own Dependency-Track API base URL and an API key scoped to `BOM_UPLOAD`. The SBOM and reachability workflows require a trusted runner with the `self-hosted` and `dependency-track` labels. Do not execute untrusted public PR code on these runners.
+The runner follows the calling repository's visibility. Public repositories run on GitHub-hosted runners: the SBOM is generated, validated and saved as the `cyclonedx-sbom` artifact (seven days) for an importer to load into Dependency-Track, and no API key is needed. Private repositories run on a trusted runner with the `self-hosted` and `dependency-track` labels and upload directly to your Dependency-Track API base URL with a key scoped to `BOM_UPLOAD`. Pull requests generate and validate only. The reachability workflow follows the same runner rule. Do not execute untrusted public PR code on self-hosted runners.
 
 ## Dependency updates
 
