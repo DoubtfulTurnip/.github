@@ -15,8 +15,8 @@ on:
         default: "http://apiserver:8080"
     secrets:
       dependencytrack-api-key:
-        description: "Dependency-Track API key with BOM_UPLOAD permission"
-        required: true
+        description: "Dependency-Track API key with BOM_UPLOAD permission. Private repositories only; public repositories are imported from the SBOM artifact."
+        required: false
 
 permissions:
   contents: read
@@ -27,9 +27,7 @@ env:
 jobs:
   dependency-track:
     name: Generate and upload SBOM
-    runs-on:
-      - self-hosted
-      - dependency-track
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","dependency-track"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - name: Check out repository
@@ -45,10 +43,16 @@ jobs:
       - name: Resolve project version
         id: ver
         shell: bash
+        env:
+          REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             echo "upload=false" >> "$GITHUB_OUTPUT"
             echo "version=pr-${{ github.event.number }}" >> "$GITHUB_OUTPUT"
+          elif [ "${REPO_PRIVATE}" != "true" ]; then
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "Public repository: the SBOM is saved as the cyclonedx-sbom artifact and imported into Dependency-Track from there."
           else
             echo "upload=true" >> "$GITHUB_OUTPUT"
             echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
@@ -139,6 +143,15 @@ jobs:
             sleep 2
           done
           echo "::warning::Dependency-Track was still processing after 60s."
+
+      - name: Save SBOM for Dependency-Track import
+        if: github.event.repository.private != true && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: cyclonedx-sbom
+          path: bom.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Save diagnostic files
         if: always()
